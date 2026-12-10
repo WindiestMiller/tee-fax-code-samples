@@ -112,3 +112,55 @@ static func _segment_hole_approach(start: Vector3, end: Vector3, pin: Vector3) -
 		),
 	}
 ```
+
+
+## Calculating how slope affects ball roll
+
+In `shot_model.gd`, the ball's roll model samples terrain elevation on either side of the ball along each horizontal axis. The central differences estimate the terrain gradient. Negating the gradient gives a downhill vector. Passing elevation in as a callable lets the calculation work with different terrain surfaces.
+
+```gdscript
+static func _slope_acceleration(
+	elevation_sampler: Callable,
+	position: Vector3,
+	gravity_factor: float
+) -> Vector3:
+	var sample_distance: float = 1.0
+	var left: Vector3 = position + Vector3.LEFT * sample_distance
+	var right: Vector3 = position + Vector3.RIGHT * sample_distance
+	var negative_z: Vector3 = position + Vector3.FORWARD * sample_distance
+	var positive_z: Vector3 = position + Vector3.BACK * sample_distance
+	var grade_x: float = (
+		_sample_elevation(elevation_sampler, right)
+		- _sample_elevation(elevation_sampler, left)
+	) / (2.0 * sample_distance)
+	var grade_z: float = (
+		_sample_elevation(elevation_sampler, positive_z)
+		- _sample_elevation(elevation_sampler, negative_z)
+	) / (2.0 * sample_distance)
+	var downhill: Vector3 = Vector3(-grade_x, 0.0, -grade_z)
+	return downhill * GRAVITY_YARDS * gravity_factor
+```
+
+## Animating a teletext page refresh
+
+This loop from `ui/teletext_transition.gd` reveals the page colour by colour. GDScript advances the animation with timers and emits a sound cue per colour. The shader draws the reveal using the active colour, strip progress and the flags for colours already revealed.
+
+```gdscript
+	var seconds_per_line := total_seconds / float(colour_order.size() * STRIP_COUNT)
+	for colour_index in colour_order:
+		_refresh_material.set_shader_parameter("active_colour", colour_index)
+		_refresh_material.set_shader_parameter("strip_progress", 0.0)
+		sound_requested.emit("teletext_line")
+		for line_index in range(STRIP_COUNT):
+			_refresh_material.set_shader_parameter(
+				"strip_progress", float(line_index + 1) / float(STRIP_COUNT)
+			)
+			await get_tree().create_timer(seconds_per_line).timeout
+		revealed[colour_index] = 1.0
+		_refresh_material.set_shader_parameter(
+			"revealed_low", Vector4(revealed[0], revealed[1], revealed[2], revealed[3])
+		)
+		_refresh_material.set_shader_parameter(
+			"revealed_high", Vector4(revealed[4], revealed[5], revealed[6], 0.0)
+		)
+```
